@@ -1,4 +1,5 @@
 import { type Project, SyntaxKind } from "ts-morph";
+import { assertDefined } from "./utils.ts";
 
 // ---------------------------
 // server/chromium/chromium.ts
@@ -30,4 +31,20 @@ export function patchChromium(project: Project) {
 		.forEach(statement => {
 			statement.remove();
 		});
+
+	// -- _connectOverCDPImpl Method --
+	// Connecting to an existing browser must not send Inspector.enable to page sessions:
+	// it is a CDP leak that the launch path does not have (Playwright already disables it for Electron).
+	const connectOverCDPImplMethod = chromiumClass.getMethodOrThrow("_connectOverCDPImpl");
+	const browserOptionsDeclaration = assertDefined(
+		connectOverCDPImplMethod
+			.getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+			.find(declaration => declaration.getName() === "browserOptions"),
+	);
+	const browserOptionsObject = browserOptionsDeclaration.getInitializerIfKindOrThrow(
+		SyntaxKind.ObjectLiteralExpression,
+	);
+	if (!browserOptionsObject.getProperty("noInspectorEnableOnConnect")) {
+		browserOptionsObject.addPropertyAssignment({ name: "noInspectorEnableOnConnect", initializer: "true" });
+	}
 }
